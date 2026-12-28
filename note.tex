@@ -1,0 +1,185 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{float,placeins,amsmath,booktabs,graphicx,xcolor,tikz,caption,enumitem,microtype}
+\usepackage[colorlinks,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usetikzlibrary{arrows.meta}
+\graphicspath{{report/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=3pt}
+% colours of the network drawings
+\definecolor{netinput}{HTML}{D9D9D9}\definecolor{netconv}{HTML}{F9D58B}\definecolor{netact}{HTML}{F0953F}
+\definecolor{netpool}{HTML}{D9594C}\definecolor{netdense}{HTML}{8FB8E8}\definecolor{netout}{HTML}{7A62C9}
+\input{report/final.tex}
+\newcommand\fittable[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\input{report/#1}}}
+\newcommand\fitnet[1]{\resizebox{\linewidth}{!}{\input{report/#1}}}
+
+\title{Concrete Crack Detection with Convolutional Neural Networks}
+\author{MATH 494 Final Project: note on tasks, code and results}
+\date{28 December 2026}
+
+\begin{document}
+\maketitle
+
+\section*{Summary}
+\begin{itemize}
+\item \textbf{Task.} Decide whether a $227\times227$ photo of a concrete surface shows a crack. The data are 40,000 images, half with a crack.
+\item \textbf{Final model.} M5 (three $3\times3$ convolution layers) with Leaky ReLU, trained with random flips. It has 1,072,289 parameters, the fewest of the six models.
+\item \textbf{Test result.} 99.53\% accuracy on 6,000 held-out images: 3 false alarms and 25 missed cracks. Two more training seeds give 99.62\% and 99.52\%.
+\item \textbf{Activation.} ReLU is accurate when training works, but its units can die. With ReLU the one-layer model M4 collapsed to a constant output in 7 of 20 runs; with Leaky ReLU it never did.
+\item \textbf{Overfitting.} Present but mild. Random flips reduce it most: the ratio of validation to training loss after 10 epochs falls from 6.9 to 1.9.
+\item \textbf{Main weakness.} On a kind of surface missing from training, the darkest concrete, accuracy falls to 92.7--98.2\% depending on the seed, because dark areas are mistaken for cracks (Section~\ref{sec:surf}).
+\end{itemize}
+
+\section{Task and data}
+The network receives an RGB image $x$ and returns $P(\text{crack}\mid x)$. The label is 1 for \emph{crack} (positive) and 0 for \emph{no crack}, and the decision threshold is 0.5. Images are resized to $128\times128$ and divided by 255, as the computation plan prescribes.
+
+\begin{figure}[H]\centering\includegraphics[width=.92\linewidth]{fig_samples}
+\caption{Training images of both classes, from the darkest to the brightest surface group (two columns per group).}\end{figure}
+
+\paragraph{Duplicates and data leakage.} Many images are repeated. Comparing small thumbnails with the lighting removed (cosine similarity above 0.90, sampled pairs checked by eye) puts 12,612 images in groups of near-identical pictures. No group mixes the two classes. With an ordinary random split, 22.4\% of the test images would have a near-copy in the training set, and the test score would be too optimistic.
+
+\paragraph{Split.} The split therefore keeps each duplicate group in one part. It has 28,000 training, 6,000 validation and 6,000 test images (70/15/15\%), each balanced between the classes, with seed 42. The file \texttt{results/splits.csv} lists the part of every image.
+
+\section{Network}
+Each model repeats the block \emph{convolution (same padding, stride 1), activation, $2\times2$ pooling}. A flatten layer, a dense layer with 64 units and one sigmoid output follow. The six models of the plan change one property of M1 at a time:
+\begin{center}\small
+\begin{tabular}{lcll}\toprule
+Model & Kernel & Filters per convolution layer & Pooling \\ \midrule
+M1 (baseline) & $3\times3$ & 16, 32 & max \\
+M2 / M3 & $5\times5$ / $7\times7$ & 16, 32 & max \\
+M4 / M5 & $3\times3$ & 16 / 16, 32, 64 & max \\
+M6 & $3\times3$ & 16, 32 & average \\ \bottomrule
+\end{tabular}\end{center}
+
+\begin{figure}[H]\centering
+\fitnet{net_M1}\\[4mm]\fitnet{net_final}
+\caption{Baseline M1 (top) and the final model, M5 with Leaky ReLU (bottom). Each box is a stack of feature maps: its height and depth show the image size, its width the number of channels. Orange edges are activations. The drawings are generated from the PyTorch models.}
+\end{figure}
+
+\paragraph{Parameter count.} A convolution with kernel $k$ from $c$ to $c'$ channels has $(k^2c+1)c'$ parameters, and a dense layer from $n$ to $n'$ units has $(n+1)n'$. For M1:
+\[ \underbrace{(9\cdot3+1)16}_{448}+\underbrace{(9\cdot16+1)32}_{4{,}640}+\underbrace{(32{,}768+1)64}_{2{,}097{,}216}+\underbrace{65}_{\text{output}}=2{,}102{,}369, \]
+which matches the plan. Almost all parameters sit in the first dense layer. One more pooling step makes the flattened vector smaller, so the deeper M5 has \emph{fewer} parameters than M1, and the shallower M4 has twice as many.
+
+\section{Training and model selection}
+All runs use Adam (learning rate 0.001), batch size 32, 10 epochs and binary cross-entropy (BCE), as in the plan. The epoch with the lowest validation loss is kept. Small models can differ by chance, so each configuration is trained with three seeds (42, 43, 44), and tables give mean $\pm$ standard deviation.
+
+Choices are made in three stages: architecture, then activation, then regularisation. Each stage takes the configuration with the \emph{lowest mean validation loss}, a rule written into the code before most results existed. The test set was used once, after the last choice.
+
+\section{Results on the validation set}
+\subsection{Architecture}
+\begin{table}[H]\centering\fittable{tab_models}
+\caption{The six models with ReLU, at the best epoch. A \emph{collapsed} run gives the same output for every image (50\% accuracy). Averages leave out collapsed runs, but the selection rule counts them. Times are for one training epoch on an otherwise idle laptop GPU (NVIDIA RTX 5070 Laptop).}\label{tab:models}\end{table}
+
+\begin{itemize}
+\item \textbf{Kernel size (M1, M2, M3).} Larger kernels do not help. M2 equals M1 in accuracy, and M3 is no better while taking twice as long.
+\item \textbf{Depth (M4, M1, M5).} Deeper is better here: loss falls from 0.0346 to 0.0307 to 0.0230. The number of parameters changes too, so this is not a pure depth effect.
+\item \textbf{Pooling (M1, M6).} Average and max pooling are equal within the variation between seeds.
+\end{itemize}
+M5 is selected. It has the lowest loss with or without the collapsed runs.
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{fig_curves}
+\caption{Accuracy and loss per epoch. Thin lines are single seeds, thick lines their mean; collapsed runs are left out. Where M2 and M3 leave the frame, one or two runs fell to chance level for an epoch or two and then recovered. Training values are recomputed after each epoch without dropout or flips, so the two curves are directly comparable.}\label{fig:curves}\end{figure}
+
+\subsection{Activation function}
+\paragraph{Why ReLU needed checking.} One M3 run and one M4 run stayed at a loss of $\ln 2\approx0.693$, the value for guessing. The cause is \emph{dying ReLU}. ReLU outputs $\max(0,z)$, so a unit with $z<0$ for every image outputs zero and receives no gradient. In the failed M3 run all 64 dense units were dead, and in the failed M4 run 63 of 64. Leaky ReLU, $\max(0.01z,z)$, always passes some gradient.
+
+Three seeds cannot measure how often this happens, so Table~\ref{tab:collapse} repeats the first epoch with 20 new seeds.
+
+\begin{table}[H]\centering\small\fittable{tab_collapse}
+\caption{Collapse test: constant output after one epoch, 20 seeds. Accuracies are for runs that did not collapse. The last column is the share of dense units that are zero for all validation images, in the three fully trained runs (seeds 42 / 43 / 44).}\label{tab:collapse}\end{table}
+
+The collapsed runs were then continued to 10 epochs. All seven M4 runs stayed at 50\%, so their collapse is permanent. Of the two M3 runs, one stayed at 50\%; the other did not collapse when repeated with the same seed, because tiny GPU rounding differences can decide an unstable run.
+
+Leaky ReLU removes the collapse in M4 (0 of 20 against 7 of 20). M5 never collapsed with either function, but its worst first epoch is better with Leaky ReLU. Even successful ReLU runs lose 39--81\% of their dense units.
+
+\begin{table}[H]\centering\small\fittable{tab_acts}
+\caption{Activation functions in M5, without regularisation, at the best epoch.}\label{tab:acts}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=.85\linewidth]{fig_acts}
+\caption{The same comparison run by run: small dots are seeds, large dots their mean.}\end{figure}
+
+Leaky ReLU has the lowest mean loss and is selected. Its lead over ReLU is smaller than the variation between seeds, so the reason to prefer it is \emph{reliability}, not higher accuracy. Sigmoid never learned. Tanh learned at first, but all three runs had fallen back to chance level by epoch 10. Both functions saturate, which makes gradients very small; this is the likely cause, though it was not tested separately.
+
+\subsection{Overfitting}
+In Figure~\ref{fig:curves} the training loss keeps falling while the validation loss levels off after about epoch 6. This is overfitting, though mild: accuracies differ by less than one percentage point. Two standard remedies were compared on M5 with Leaky ReLU: dropout (probability 0.5 after the dense layer) and random horizontal and vertical flips of the training images.
+
+\begin{table}[H]\centering\small\fittable{tab_reg}
+\caption{Remedies for overfitting. \emph{Ratio} is validation loss divided by training loss after epoch 10; 1 would mean no gap.}\label{tab:reg}\end{table}
+
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{fig_reg}
+\caption{M5 with Leaky ReLU under the four settings of Table~\ref{tab:reg}.}\end{figure}
+
+Flips give the lowest validation loss, the smallest gap and the smallest variation between seeds. Dropout alone barely changes the best loss, and adding it to flips does not help. The final configuration is M5, Leaky ReLU, flips.
+
+\section{Hold-out tests}
+\subsection{Test set}
+\begin{table}[H]\centering\small\fittable{tab_test}
+\caption{Final configuration on the 6,000 test images (FP = false alarm, FN = missed crack). Seed 42 was fixed in advance as the reported model.}\label{tab:test}\end{table}
+
+The 95\% confidence interval for the accuracy of the reported model is \input{report/test_ci.tex} (Wilson interval, which treats images as independent). Validation accuracy of the same model was 99.43\%, so there is no sign that the choices made on the validation set inflated the result.
+
+\begin{figure}[H]\centering
+\begin{minipage}[c]{.28\linewidth}\includegraphics[width=\linewidth]{fig_confusion}\end{minipage}\hfill
+\begin{minipage}[c]{.70\linewidth}\includegraphics[width=\linewidth]{fig_examples}\end{minipage}
+\caption{Left: confusion matrix on the test set. Right: random correct predictions, the most confident missed cracks, and all three false alarms, with the predicted probability $p$ of a crack.}\label{fig:errors}\end{figure}
+
+Many of the missed cracks shown are thin or low in contrast, but not all. Some labels look wrong: the first ``missed crack'' in Figure~\ref{fig:errors} shows no visible crack, and the third ``false alarm'' seems to contain one.
+
+\begin{figure}[H]\centering\includegraphics[width=.95\linewidth]{fig_features}
+\caption{Feature maps of the final model for one test image, after each activation. For each layer the eight channels with the strongest variation are shown, each on its own grey scale. The first layer responds to edges and brightness; by the third, mostly the crack remains.}\end{figure}
+
+\subsection{Unseen surfaces}\label{sec:surf}
+The test images show the same kinds of surface as the training images. For a harder test, the images were grouped by background colour into five surface types (k-means on the median colour). The final configuration was then retrained five times, each time without one type, and evaluated on all images of that type.
+
+\begin{table}[H]\centering\small\fittable{tab_surf}
+\caption{Leave-one-surface-out test (seed 42), from the darkest to the brightest surface.}\label{tab:surf}\end{table}
+
+On four of the five surfaces accuracy stays above 99\%. On the darkest one it drops to 92.7\%, almost entirely through false alarms (202 of 1,276 crack-free images). Repeating this case with seeds 43 and 44 gives 94.7\% and 98.2\%, so the drop is real but its size varies.
+
+The cause is brightness. Cracks are dark, and a model that has never seen dark concrete partly takes ``dark'' to mean ``crack''. Among crack-free images with a mean pixel value below 115, the three models raise false alarms on 75\%, 44\% and 14\% of the images; at 125 or above, on at most 2.2\%. The reported model did see dark concrete in training, and it raises no false alarm on the 34 crack-free test images below 115.
+
+In practice, the training data should cover the surfaces the model will meet. Random brightness changes during training are a natural next step; they were not tried here, because the final model had already been evaluated on the test set.
+
+\section{Limits}
+\begin{itemize}
+\item \textbf{Source photos are unknown.} The images are cut from larger photos, but the data do not say which. Removing near-duplicates lowers the leakage risk; parts of one photo may still fall in both training and test data.
+\item \textbf{One data set.} Results on other cameras, lighting or materials may be worse, as the dark surface shows.
+\item \textbf{Small differences.} With three seeds, differences of about 0.1 percentage points are not meaningful.
+\item \textbf{Surface types are a colour grouping,} not real material labels, and four of the five surface tests use one seed.
+\item \textbf{Labels contain errors,} so a perfect score is not a realistic goal.
+\end{itemize}
+
+\section{Code and how to run it}
+\begin{center}\small
+\begin{tabular}{@{}lp{.7\linewidth}@{}}\toprule
+File & Content \\ \midrule
+\texttt{crack\_cnn.py} & Data preparation, models, training, tests. Settings are constants at the top; \texttt{MODELS} and \texttt{ACTS} define all variants. \\
+\texttt{report.py} & The selection rule, and every table, figure and network drawing in this note. \\
+\texttt{results/} & \texttt{splits.csv} (part, duplicate group and surface of each image), one JSON file per run in \texttt{runs/}, \texttt{test.json}, \texttt{collapse.json}, \texttt{recover.json}, \texttt{bench.json}, \texttt{dead.json}. \\
+\texttt{requirements.txt} & Package versions (Python 3.13, PyTorch 2.16 with CUDA 13.2). \\ \bottomrule
+\end{tabular}\end{center}
+
+\begin{verbatim}
+python crack_cnn.py prepare                      # decode images, find duplicates, split
+python crack_cnn.py check                        # parameter counts, shapes, no leakage
+python crack_cnn.py train M1:relu:42 M5:leaky:42:aug
+python crack_cnn.py bench                        # time per epoch, on an idle GPU
+python crack_cnn.py collapse M4:relu M4:leaky    # share of 20 seeds that collapse
+python crack_cnn.py recover M4:relu              # do collapsed runs recover?
+python crack_cnn.py test M5:leaky:42:aug         # only after selection
+python report.py select                          # validation ranking
+python report.py dead                            # dead units of the ReLU runs
+python report.py                                 # tables and figures for this note
+\end{verbatim}
+
+A run is named \texttt{model:activation:seed}, with optional \texttt{:drop}, \texttt{:aug} (flips) or \texttt{:surf0} to \texttt{:surf4} (surface left out). Finished runs are skipped, so an interrupted session can simply be restarted.
+
+\paragraph{Implementation choices.}
+\begin{itemize}
+\item The network returns the value before the sigmoid, and the loss (\texttt{BCEWithLogitsLoss} form) includes the sigmoid. The mathematics is that of the plan, but it is numerically safer.
+\item The resized data set (2\,GB) is kept in GPU memory, so there is no loading delay. One M5 run takes under a minute.
+\item Pixel data and trained weights are stored in \texttt{\textasciitilde/.cache/concrete-cnn}, outside the project folder.
+\item Seeds fix the initial weights and the order of the images. GPU rounding still differs slightly between repeated runs. This rarely matters, but it can change the outcome of an unstable run, such as M3 with ReLU.
+\end{itemize}
+
+\end{document}
