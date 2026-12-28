@@ -1,9 +1,7 @@
-# data set (326 MB, see README) and third-party / course PDFs
+# data set (326 MB, see README) and third-party PDF
 Concrete Crack Images for Classification/
 ISARC2018-Paper154.pdf
-CNN_Computation_Plani.pdf
 __pycache__/
-*.pt
 *.npy
 *.aux
 *.log

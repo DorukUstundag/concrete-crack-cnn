@@ -15,6 +15,8 @@ because dark areas are mistaken for cracks.
 |---|---|
 | `crack_cnn.py` | data preparation, models M1–M6, training, tests |
 | `report.py` | selection rule; all tables, figures and network drawings |
+| `weights/M5_leaky_42_aug.pt` | trained weights of the final model |
+| `CNN_Computation_Plani.pdf` | the modelling plan the experiments follow (in Turkish) |
 | `results/` | split of every image, metrics of every run |
 | `note.tex`, `report/` | source of the write-up |
 
@@ -33,9 +35,24 @@ python crack_cnn.py train M5:leaky:42:aug    # the final model, about a minute o
 python crack_cnn.py test M5:leaky:42:aug
 ```
 
-`train` skips runs that already have a file in `results/runs/`. The trained weights are not in this repository, so
-delete `results/runs/M5_leaky_42_aug.json` before training the final model yourself.
+`train` skips runs that already have a file in `results/runs/`, so delete `results/runs/M5_leaky_42_aug.json` before
+training the final model yourself. To run `test` without training, copy `weights/M5_leaky_42_aug.pt` to
+`~/.cache/concrete-cnn/` after `prepare`.
 Weights and the 2 GB pixel cache go to `~/.cache/concrete-cnn`.
+
+## Use the trained model on one image
+
+```python
+import torch
+from crack_cnn import build, to_input, _decode
+
+net = build("M5", "leaky")
+net.load_state_dict(torch.load("weights/M5_leaky_42_aug.pt", map_location="cpu"))
+x = torch.tensor(_decode("photo.jpg")).permute(2, 0, 1)[None]    # resized to 128x128 RGB
+print("P(crack) =", torch.sigmoid(net.eval()(to_input(x))).item())
+```
+
+The model was trained on close-up photos of plain concrete surfaces; expect worse results on other kinds of pictures.
 
 ## Data
 
