@@ -17,6 +17,7 @@ because dark areas are mistaken for cracks.
 | `report.py` | selection rule; all tables, figures and network drawings |
 | `weights/M5_leaky_42_aug.pt` | trained weights of the final model |
 | `CNN_Computation_Plani.pdf` | the modelling plan the experiments follow (in Turkish) |
+| `trial.py` | tries the trained model on one of the two example images |
 | `results/` | split of every image, metrics of every run |
 | `note.tex`, `report/` | source of the write-up |
 
@@ -57,5 +58,5 @@ The model was trained on close-up photos of plain concrete surfaces; expect wors
 ## Data
 
 Ç. F. Özgenel, *Concrete Crack Images for Classification*, Mendeley Data, V2, 2019,
-[doi:10.17632/5y9wdsg2zt.2](https://doi.org/10.17632/5y9wdsg2zt.2). The images are not included here,
-apart from the examples shown in the figures.
+[doi:10.17632/5y9wdsg2zt.2](https://doi.org/10.17632/5y9wdsg2zt.2). The full data set is not included here,
+only the examples shown in the figures and the two images `positive_example.jpg` and `negative_example.jpg`.
